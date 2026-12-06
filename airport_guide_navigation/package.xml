@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd"
+schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>airport_guide_navigation</name>
+  <version>0.2.0</version>
+  <description>Havalimani rehber robotu: haritalama (slam_toolbox), lokalizasyon (AMCL) ve
+    navigasyon (Nav2) icin launch, parametre, harita ve RViz ayarlari. Kod icermez.</description>
+  <maintainer email="mbal156@users.noreply.github.com">Mehmet Bal</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>airport_guide_description</exec_depend>
+  <exec_depend>airport_guide_gazebo</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
+  <exec_depend>nav2_map_server</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>key_teleop</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
