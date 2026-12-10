@@ -66,6 +66,22 @@ def generate_launch_description():
                      'node_names': ['map_server', 'amcl']}],
         output='screen')
 
+    # Navigasyon katmani (Nav2)
+    nav2_params = os.path.join(pkg_nav, 'config', 'nav2_params.yaml')
+
+    planner = Node(
+        package='nav2_planner', executable='planner_server', name='planner_server',
+        parameters=[nav2_params, {'use_sim_time': use_sim_time}],
+        output='screen')
+
+    lifecycle_navigasyon = Node(
+        package='nav2_lifecycle_manager', executable='lifecycle_manager',
+        name='lifecycle_manager_navigation',
+        parameters=[{'use_sim_time': use_sim_time,
+                     'autostart': True,
+                     'node_names': ['planner_server']}],
+        output='screen')
+
     # 3) RViz: harita, parcacik bulutu, AMCL pozu, lidar
     rviz = Node(
         package='rviz2', executable='rviz2', name='rviz2',
@@ -73,4 +89,5 @@ def generate_launch_description():
         parameters=[{'use_sim_time': use_sim_time}],
         output='screen')
 
-    return LaunchDescription(argumanlar + [sim, map_server, amcl, lifecycle_lokalizasyon, rviz])
+    return LaunchDescription(argumanlar + [sim, map_server, amcl, lifecycle_lokalizasyon,
+                                           planner, lifecycle_navigasyon, rviz])
