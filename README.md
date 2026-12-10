@@ -1,108 +1,63 @@
-# Havalimanı Rehber Robotu (`airport_guide`)
+# Havalimanı Rehber Robotu
 
-**BIMU4101 Mobil Robotiğe Giriş · Ara Sınav Projesi**
+**BIMU4101 Mobil Robotiğe Giriş · Ara Sınav ve Final Projesi**
 
-![ROS 2](https://img.shields.io/badge/ROS%202-Lyrical-22314E) ![Gazebo](https://img.shields.io/badge/Gazebo-Jetty-F58113) ![Ubuntu](https://img.shields.io/badge/Ubuntu-26.04-E95420) ![Python](https://img.shields.io/badge/Python-3-3776AB)
+![ROS 2](https://img.shields.io/badge/ROS%202-Lyrical-22314E) ![Gazebo](https://img.shields.io/badge/Gazebo-Jetty-F58113) ![Nav2](https://img.shields.io/badge/Nav2-MPPI%20%2B%20Navfn-1F6FEB) ![SLAM](https://img.shields.io/badge/SLAM-slam__toolbox-2DA44E) ![Ubuntu](https://img.shields.io/badge/Ubuntu-26.04-E95420) ![Python](https://img.shields.io/badge/Python-3-3776AB)
 
-Havalimanı terminalinde yolcuyu gideceği kapıya götüren, üstünde yolcunun valizini de taşıyan bir rehber robot.
-Robot koridorda engellerden kaçarak ilerler, kavşaktaki renkli yön tabelasını kamerasıyla okuyup doğru koridora
-döner ve kapıya varınca durur. LiDAR'ın göremeyeceği kadar alçak bir engele çarparsa ön tampondaki temas sensörü
-(bumper) devreye girer ve robot geri çekilip etrafından dolaşır.
+Havalimanı terminalinde yolcuya kapısına kadar eşlik eden ve valizini taşıyan bir rehber robot. Robot terminalin
+haritasını çıkarır, bu haritada kendi konumunu bulur ve verilen hedefe Nav2 ile gider. Yolda haritada olmayan bir
+engelle karşılaşırsa etrafından dolaşır.
 
-![Robotun son hali](docs/images/robot.png)
+![Robotun engelin etrafından dolaşması](docs/final/engel_3_etrafindan_dolasiyor.png)
 
-> **Not:** Simülasyonda gerçek yazı okuma (OCR) yerine renk kodu kullanılır:
-> **MAVİ tabela = A kapıları**, **SARI tabela = B kapıları**.
+<p align="center"><em>Haritada olmayan bir engel costmap'e işlenmiş, robot etrafından geçip yeşil global planı izliyor.</em></p>
 
----
+| Aşama | Ne yapıyor? | Kullanılan araç |
+|---|---|---|
+| **1. Haritalama** | Terminali gezerken 2B doluluk haritasını çıkarır | `slam_toolbox` |
+| **2. Lokalizasyon** | Kayıtlı haritada konumunu tahmin eder | `map_server` + AMCL |
+| **3. Navigasyon** | Hedefe yol planlar, yeni engellerden kaçar | Nav2 (Navfn + MPPI) |
+| **Ara sınav modu** | Haritasız gider, renkli tabelayı kamerayla okuyup kapıyı bulur | `guide_node` + `algilama_node` |
 
 ## İçindekiler
 
-1. [Hızlı başlangıç](#hızlı-başlangıç)
-2. [Robot](#robot)
-3. [Terminal dünyası](#terminal-dünyası)
-4. [Kurulum](#kurulum)
-5. [Çalıştırma](#çalıştırma)
-6. [Nasıl çalışıyor?](#nasıl-çalışıyor)
-7. [Topic'ler](#topicler)
-8. [Parametreler](#parametreler)
-9. [Proje yapısı](#proje-yapısı)
-10. [Sorun giderme](#sorun-giderme)
-11. [Ekip ve katkılar](#ekip-ve-katkılar)
-12. [Bilinen sınırlamalar](#bilinen-sınırlamalar)
+- [Hızlı başlangıç](#hızlı-başlangıç)
+- [Kurulum](#kurulum)
+- [Final projesi](#final-projesi)
+  - [Final dünyası](#final-dünyası)
+  - [Haritalama](#1-haritalama)
+  - [Lokalizasyon](#2-lokalizasyon)
+  - [Navigasyon](#3-navigasyon)
+  - [Sistem mimarisi](#sistem-mimarisi)
+  - [Öne çıkan parametreler](#öne-çıkan-parametreler)
+- [Robot](#robot)
+- [Ara sınav modu](#ara-sınav-modu)
+- [Topic'ler](#topicler)
+- [Proje yapısı](#proje-yapısı)
+- [Sorun giderme](#sorun-giderme)
+- [Bilinen sınırlamalar](#bilinen-sınırlamalar)
+- [Ekip ve katkılar](#ekip-ve-katkılar)
 
 ---
 
 ## Hızlı başlangıç
 
-Kurulum yapılmışsa tek komut yeter:
+Kurulum yapılmışsa her mod tek komutla açılır:
 
 ```bash
 cd ~/airport_ws && source install/setup.bash
-ros2 launch airport_guide_behavior baslat.launch.py hedef:=A   # mavi tabelayı izle, A kapısına git
-ros2 launch airport_guide_behavior baslat.launch.py hedef:=B   # sarı tabelayı izle, B kapısına git
+
+# Final: kayıtlı haritada navigasyon (Gazebo + AMCL + Nav2 + RViz)
+ros2 launch airport_guide_navigation navigation.launch.py
+
+# Final: sıfırdan haritalama
+ros2 launch airport_guide_navigation mapping.launch.py
+
+# Ara sınav: tabelayı okuyarak A ya da B kapısına git
+ros2 launch airport_guide_behavior baslat.launch.py hedef:=A
 ```
 
-Gazebo ve RViz açılır, yaklaşık 8 saniye sonra robot yola çıkar ve ~80 saniyede kapıya varır.
-
----
-
-## Robot
-
-Diferansiyel sürüşlü bir gövde (önde 2 tahrikli teker, arkada sarhoş teker), üstünde bilgi ekranı taşıyan 1 m'lik
-bir direk ve direğin önünde kafesli bir bagaj rafı.
-
-| Parça | Ölçü / özellik |
-|---|---|
-| Gövde | 0.50 × 0.40 × 0.16 m, 8 kg |
-| Tekerler | r = 0.08 m, tekerler arası 0.46 m (DiffDrive) |
-| Direk + ekran | 1.0 m direk, 0.32 × 0.22 m ekran |
-| Bagaj rafı | 0.32 × 0.44 m, yerden 0.42 m, etrafında 14 dikey demir + üst korkuluk (0.71 m) |
-| Valiz | 0.22 × 0.32 × 0.38 m, 1.5 kg, raf üzerinde **sürtünmesiz** kayar |
-
-### Sensörler
-
-| Sensör | Gazebo tipi | Konum | Topic | Ne için? |
-|---|---|---|---|---|
-| **LiDAR** | `gpu_lidar`, 360 ışın, 0.12–10 m | gövde önü, yerden 0.225 m | `/scan` | Engel ve duvar mesafesi, kavşak tespiti |
-| **Kamera** | `camera`, 640×480, 15 Hz, 80° FOV | direk ucu, yerden 1.17 m | `/camera/image_raw` | Renkli yön tabelası ve kapı paneli |
-| **Bumper** | `contact` | ön tampon, 0.54 m genişlik | `/bumper` | LiDAR'ın altında kalan alçak engeller (yerdeki çanta) |
-
-Sensörler birbirini engellemez: LiDAR ışınları rafın **altından** geçer, valiz ve demirler kameranın görüş
-alanının **altında** kalır (yan görünüşteki ölçüler).
-
-### Bagaj modülü (kafes + kayan valiz)
-
-Valiz rafa üç serbest eklemle bağlıdır: ileri-geri (`valiz_x_joint`), sağa-sola (`valiz_y_joint`) ve kendi
-etrafında dönme (`valiz_yaw_joint`). Eklemlerde sürtünme ve sönüm sıfırdır. Bu yüzden robot hızlanırken valiz
-geriye, dururken öne kayar, dönüşlerde biraz savrulur. Eklem limitleri demirlerin iç yüzüne göre hesaplandığı
-için valiz demire dayandığı yerde durur.
-
-| Eklem | Tip | Limit |
-|---|---|---|
-| `valiz_x_joint` | prismatic | ±1.6 cm |
-| `valiz_y_joint` | prismatic | ±3.0 cm |
-| `valiz_yaw_joint` | revolute | ±0.08 rad (~4.6°) |
-
-
-
----
-
-## Terminal dünyası
-
-T şeklinde bir terminal: düz koridor, sonunda bir kavşak, kavşaktan sola A kapıları, sağa B kapıları.
-
-![Terminal haritası](docs/images/harita.png)
-
-| Nesne | Konum (x, y) | Amaç |
-|---|---|---|
-| Başlangıç | (0, 0), +x yönüne bakar | |
-| Düşen çanta | (2.0, -0.25), 12 cm yükseklik | LiDAR düzleminin altında → **bumper testi** |
-| Bavul | (4.5, 0.35) | LiDAR ile kaçınma |
-| Kolon | (7.0, -0.25) | LiDAR ile kaçınma |
-| Yön tabelaları | kavşak karşı duvarı, mavi (y = +1) ve sarı (y = −1) | Kamera ile dönüş yönü seçimi |
-| Banklar | (9.3, ±4.5) | Kapı koridorlarında engel |
-| Kapı panelleri | A: (10.5, +7.97) mavi, B: (10.5, −7.97) sarı | Varış tespiti |
+Navigasyon modunda RViz'deki **2D Goal Pose** aracıyla haritada bir noktaya tıklayıp sürükleyin. Robot oraya gider.
 
 ---
 
@@ -114,8 +69,10 @@ T şeklinde bir terminal: düz koridor, sonunda bir kavşak, kavşaktan sola A k
 # 1) Bağımlılıklar
 sudo apt update
 sudo apt install ros-lyrical-ros-gz ros-lyrical-xacro ros-lyrical-robot-state-publisher \
-  ros-lyrical-cv-bridge ros-lyrical-rviz2 ros-lyrical-teleop-twist-keyboard \
-  ros-lyrical-rqt-image-view python3-opencv python3-numpy
+  ros-lyrical-cv-bridge ros-lyrical-rviz2 ros-lyrical-rqt-image-view \
+  ros-lyrical-slam-toolbox ros-lyrical-navigation2 ros-lyrical-nav2-rviz-plugins \
+  ros-lyrical-key-teleop ros-lyrical-teleop-twist-keyboard \
+  python3-opencv python3-numpy
 
 # 2) Çalışma alanı ve kaynak kod
 mkdir -p ~/airport_ws/src && cd ~/airport_ws/src
@@ -128,74 +85,257 @@ colcon build --symlink-install
 source install/setup.bash
 ```
 
-Her yeni terminalde `source ~/airport_ws/install/setup.bash` çalıştırmayı unutmayın (ya da `~/.bashrc`'ye ekleyin).
+Her yeni terminalde `source ~/airport_ws/install/setup.bash` komutunu çalıştırın ya da bu satırı `~/.bashrc`
+dosyasına ekleyin.
 
 ---
 
-## Çalıştırma
+## Final projesi
 
-### Tek komutla (önerilen)
+### Final dünyası
+
+Ara sınavdaki T koridor korundu. Üzerine check-in odası, kafe, A bekleme salonu ve danışma girintisi eklendi.
+A ve B kolları bilerek birbirinden farklı yapıldı, böylece AMCL iki kolu birbirine karıştırmaz.
+
+<p align="center"><img src="docs/final/dunya_ustten.png" alt="Final dünyasının üstten görünüşü" width="560"></p>
+
+| Bölge | x (m) | y (m) | İçindekiler |
+|---|---|---|---|
+| Ana koridor | −1.5 … 8.8 | −1.5 … 1.5 | Başlangıç noktası (0, 0), bavul, kolon |
+| Check-in odası | 0.6 … 4.9 | 1.7 … 5.5 | Üç banko, 1.5 m kapı |
+| Kafe | 3.2 … 7.6 | −4.8 … −1.7 | İki masa, bar tezgâhı, 1.5 m kapı |
+| Kavşak, A ve B kolları | 9.0 … 12.0 | −8.0 … 8.0 | İki bank, yön tabelaları |
+| A bekleme salonu | 7.0 … 14.0 | 8.0 … 11.5 | Dört koltuk sırası, A kapısı |
+| Danışma girintisi | 12.2 … 13.4 | −6.0 … −4.0 | Danışma bankosu |
+
+### 1. Haritalama
 
 ```bash
-ros2 launch airport_guide_behavior baslat.launch.py hedef:=A
+# Terminal 1: Gazebo + robot + slam_toolbox + RViz
+ros2 launch airport_guide_navigation mapping.launch.py
+
+# Terminal 2: robotu ok tuşlarıyla gezdirin
+ros2 run key_teleop key_teleop --ros-args -r key_vel:=cmd_vel -p twist_stamped_enabled:=false
+
+# Terminal 3: harita tamamlanınca kaydedin
+cd ~/airport_ws/src/airport-guide-robot
+ros2 run nav2_map_server map_saver_cli -f airport_guide_navigation/maps/terminal_map
+```
+
+Harita 5 cm çözünürlükte, `terminal_map.pgm` ve `terminal_map.yaml` olarak kaydedildi.
+
+| Haritalama sırasında | Tamamlanan harita |
+|---|---|
+| ![Haritalama sırasında RViz](docs/final/haritalama_sirasinda_rviz.png) | ![Haritalama sonrasında RViz](docs/final/haritalama_sonrasi_rviz.png) |
+
+Kaydedilen haritayı doğrulamak için üstüne dünyanın gerçek ölçülerini çizdik. Yeşil çizgiler gerçek duvarları,
+turuncu çizgiler eşyaları gösteriyor:
+
+![Kaydedilen harita ile gerçek dünyanın karşılaştırması](docs/final/harita_karsilastirma.png)
+
+### 2. Lokalizasyon
+
+`navigation.launch.py` kayıtlı haritayı `map_server` ile yükler ve AMCL'i başlatır. Robot Gazebo'da haritanın
+(0, 0) noktasında doğar ve AMCL de bu konumla başlar, bu yüzden açılışta elle konum vermek gerekmez.
+
+AMCL'i RViz'deki **2D Pose Estimate** aracıyla bilerek yanlış konum vererek denedik:
+
+| Deney | Sonuç |
+|---|---|
+| **Küçük hata** | Robot biraz hareket edince parçacıklar toplandı, lidar noktaları duvarlara yeniden oturdu |
+| **Büyük hata** | AMCL kendi başına toparlanamadı. Parçacıklar dağıldı, lidar haritayla örtüşmedi |
+| **Global kurtarma** | Parçacıklar bütün haritaya dağıtılıp robot gezdirilince doğru konum yeniden bulundu |
+
+| Küçük hata, önce | Küçük hata, sonra |
+|---|---|
+| ![Küçük hata, düzelmeden önce](docs/final/lokalizasyon_kucuk_hata_once.png) | ![Küçük hata, düzeldikten sonra](docs/final/lokalizasyon_kucuk_hata_sonra.png) |
+
+| Büyük hata, robot kayıp | Global kurtarma sonrası |
+|---|---|
+| ![Büyük hatada kaybolan robot](docs/final/lokalizasyon_buyuk_hata_kayip.png) | ![Global kurtarma sonrası doğru konum](docs/final/lokalizasyon_global_kurtarma_sonra.png) |
+
+Global kurtarma komutu:
+
+```bash
+ros2 service call /reinitialize_global_localization std_srvs/srv/Empty
+```
+
+### 3. Navigasyon
+
+```bash
+ros2 launch airport_guide_navigation navigation.launch.py
 ```
 
 | Argüman | Varsayılan | Açıklama |
 |---|---|---|
-| `hedef` | `A` | `A` = mavi tabela / A kapısı, `B` = sarı tabela / B kapısı |
-| `gecikme` | `8.0` | Gazebo açıldıktan kaç saniye sonra robot yola çıksın (yavaş bilgisayarda artırın) |
+| `world` | `terminal_final.sdf` | `airport_guide_gazebo/worlds` içindeki dünya dosyası |
+| `map` | `maps/terminal_map.yaml` | Yüklenecek harita |
+| `amcl_params_file` | `config/amcl.yaml` | AMCL ve `map_server` ayarları |
+| `use_sim_time` | `true` | Bütün düğümler Gazebo saatini kullanır |
 
-### İki terminalle (geliştirme / hata ayıklama için)
+**Demo adımları**
 
-```bash
-# Terminal 1: Gazebo dünyası + robot + köprü + RViz
-ros2 launch airport_guide_gazebo sim.launch.py
+1. RViz'de **2D Goal Pose** ile hedefleri sırayla verin. Robot birine varınca sıradakini gönderin.
 
-# Terminal 2: rehber davranışı
-ros2 launch airport_guide_behavior rehber.launch.py hedef:=A
+   | Hedef | x (m) | y (m) | Yön |
+   |---|---|---|---|
+   | Check-in odası | 2.5 | 3.6 | +y |
+   | Kafe | 5.0 | −2.7 | −y |
+   | A kapısı | 10.5 | 10.8 | +y |
+
+2. Gazebo'nun araç çubuğundan bir kutu seçip robotun yolunun üstüne bırakın.
+3. Kutunun arkasında kalan bir hedef verin. Robot kutuyu lidar ile görür, costmap'e ekler ve etrafından dolaşır.
+
+**RViz'de görülenler**
+
+![Global plan, global costmap ve local costmap birlikte](docs/final/navigasyon_6_dort_ekran_birlikte.png)
+
+| Görsel | Topic | Anlamı |
+|---|---|---|
+| Yeşil çizgi | `/plan` | Global plan: hedefe kadar olan yolun tamamı |
+| Beyaz çizgi | `/controller_server/optimal_path` | Local plan: robotun önündeki kısa yol |
+| Renkli bölge, haritanın tamamı | `/global_costmap/costmap` | Duvarların ve engellerin çevresindeki maliyet |
+| Renkli bölge, robotun çevresi | `/local_costmap/costmap` | Robotla birlikte kayan 4 × 4 m'lik canlı pencere |
+
+**Haritada olmayan engel testi**
+
+| Engel haritada yok | Lidar gördü, costmap'e eklendi |
+|---|---|
+| ![Yeni engel kayıtlı haritada yok](docs/final/engel_4_haritada_yok.png) | ![Yeni engel costmap'te göründü](docs/final/engel_2_costmapte_belirdi.png) |
+
+### Sistem mimarisi
+
+```mermaid
+flowchart LR
+    gz["Gazebo + ros_gz_bridge"]
+    map["map_server"]
+    amcl["AMCL"]
+    bt["bt_navigator"]
+    plan["planner_server<br/>Navfn"]
+    ctrl["controller_server<br/>MPPI"]
+    beh["behavior_server"]
+    rviz["RViz"]
+
+    gz -- "/scan" --> amcl
+    map -- "/map" --> amcl
+    map -- "/map" --> plan
+    gz -- "/scan" --> plan
+    gz -- "/scan, /odom" --> ctrl
+    rviz -- "/goal_pose" --> bt
+    bt -- "yol iste" --> plan
+    bt -- "yolu izle" --> ctrl
+    bt -- "takılınca kurtar" --> beh
+    ctrl -- "/cmd_vel" --> gz
+    beh -- "/cmd_vel" --> gz
 ```
 
-Robotu elle sürmek isterseniz Terminal 2 yerine:
+| Bileşen | Görevi | Seçim |
+|---|---|---|
+| `planner_server` | Hedefe kadar en düşük maliyetli yolu bulur | `NavfnPlanner` |
+| `controller_server` | Yolu izler, yakın engellerden kaçar, hız komutu üretir | `MPPIController`, en fazla 0.4 m/s |
+| `behavior_server` | Robot takılınca kurtarma hareketi yapar | `spin`, `backup`, `wait` |
+| `bt_navigator` | Planlama, izleme ve kurtarma sırasını yönetir | `navigate_to_pose` |
+| `lifecycle_manager` | Düğümleri doğru sırayla etkinleştirir | Lokalizasyon ve navigasyon için ayrı ayrı |
 
-```bash
-ros2 run teleop_twist_keyboard teleop_twist_keyboard
-```
+**TF ağacı:** `map → odom` dönüşümünü navigasyonda AMCL, haritalamada `slam_toolbox` yayınlar. `odom → base_link`
+Gazebo'nun DiffDrive eklentisinden, sensör çerçeveleri `robot_state_publisher` düğümünden gelir.
 
-### Ne görmelisiniz?
+Çalışan sistemden alınan çıktılar: [rqt_graph diyagramı](docs/final/sistem_diyagrami.png) ·
+[TF ağacı (PDF)](docs/final/tf_agaci.pdf)
 
-Terminalde durum geçişleri sırayla yazılır:
+### Öne çıkan parametreler
 
-```text
-[guide_node]: guide_node basladi. Hedef: A kapisi
-[guide_node]: DURUM: KORIDOR_TAKIP -> GERI_CEKIL        # yerdeki çantaya çarptı (bumper)
-[guide_node]: DURUM: GERI_CEKIL -> KORIDOR_TAKIP
-[guide_node]: Kavsak: A tabelasi SOLDA (hata=-0.42) ...
-[guide_node]: DURUM: KAVSAK -> DONUS
-[guide_node]: DURUM: DONUS -> KAPIYA_YONEL
-[guide_node]: *** A KAPISINA ULASILDI! ***
-```
+| Parametre | Değer | Neden? |
+|---|---|---|
+| `enable_stamped_cmd_vel` | `false` | Nav2 varsayılan olarak `TwistStamped` yayınlar, köprümüz ise `Twist` bekler |
+| `max_obstacle_height` | 2.0 m | Varsayılan değer 0'dır ve 22.5 cm yükseklikteki lidar noktalarının elenmesine yol açar |
+| `footprint` | 0.54 × 0.54 m | Robotun tampon dahil gerçek ölçüsü |
+| `inflation_radius` | 0.70 m | Yol duvarlara yapışmasın, robot 1.5 m'lik kapıların ortasından geçsin |
+| `obstacle_max_range` | 4.0 m | Bundan uzaktaki engeller costmap'e eklenmez |
+| `vx_max` / `wz_max` | 0.4 m/s / 1.0 rad/s | Valiz taşıyan robot için sakin bir hız |
+| `xy_goal_tolerance` | 0.25 m | Hedefe bu kadar yaklaşınca varmış sayılır |
+| `base_frame` | `base_link` | Robotumuzda varsayılan `base_footprint` çerçevesi yok |
+| `laser_max_range` | 10 m | Lidarın gerçek menzili |
 
-**RViz'de:** robot modeli (valizin kayması dahil), LiDAR noktaları, kamera görüntüsü ve bumper'a dokunulunca
-kırmızıya dönen küre.
-
-**Tabela tespitini canlı izlemek için:**
-
-```bash
-ros2 run rqt_image_view rqt_image_view /tabela/debug
-```
+Ayar dosyaları [`airport_guide_navigation/config`](airport_guide_navigation/config) klasöründe. `amcl.yaml` ve
+`slam_toolbox.yaml` içinde varsayılandan farklı her satır, nedeniyle birlikte `DEGISTI` notuyla işaretli.
 
 ---
 
-## Nasıl çalışıyor?
+## Robot
 
-### Düğümler
+Önde iki tahrikli tekeri, arkada sarhoş tekeri olan diferansiyel sürüşlü bir gövde. Üstünde bilgi ekranı taşıyan
+1 m'lik bir direk, direğin önünde de kafesli bir bagaj rafı var.
+
+![Robotun son hali ve sensör yükseklikleri](docs/images/robot.png)
+
+| Parça | Ölçü / özellik |
+|---|---|
+| Gövde | 0.50 × 0.40 × 0.16 m, 8 kg |
+| Tekerler | r = 0.08 m, tekerler arası 0.46 m |
+| Direk ve ekran | 1.0 m direk, 0.32 × 0.22 m ekran |
+| Bagaj rafı | 0.32 × 0.44 m, yerden 0.42 m, çevresinde 14 dikey demir |
+| Valiz | 0.22 × 0.32 × 0.38 m, 1.5 kg |
+
+| Sensör | Özellik | Konum | Topic | Ne için? |
+|---|---|---|---|---|
+| **Lidar** | 360 ışın, 340° görüş, 0.12–10 m, 10 Hz | Gövde önü, yerden 0.225 m | `/scan` | Haritalama, lokalizasyon, engel algılama |
+| **Kamera** | 640 × 480, 15 Hz, 80° görüş | Direk ucu, yerden 1.17 m | `/camera/image_raw` | Yön tabelası ve kapı paneli |
+| **Bumper** | Temas sensörü, 0.54 m genişlik | Ön tampon | `/bumper` | Lidarın altında kalan alçak engeller |
+
+Lidar ışınları rafın altından geçer. Valiz ve demirler de kameranın görüş alanının altında kalır, yani sensörler
+birbirini engellemez.
+
+<details>
+<summary><b>Bagaj modülü: kafeste serbestçe kayan valiz</b></summary>
+
+<br>
+
+Valiz rafa üç serbest eklemle bağlıdır. Eklemlerde sürtünme ve sönüm sıfır olduğu için robot hızlanırken valiz geriye,
+dururken öne kayar, dönüşlerde biraz savrulur. Eklem limitleri demirlerin iç yüzüne göre hesaplandı, bu yüzden valiz
+demire dayandığı yerde durur.
+
+| Eklem | Hareket | Limit |
+|---|---|---|
+| `valiz_x_joint` | İleri-geri | ±1.6 cm |
+| `valiz_y_joint` | Sağa-sola | ±3.0 cm |
+| `valiz_yaw_joint` | Kendi etrafında dönme | ±0.08 rad (yaklaşık 4.6°) |
+
+</details>
+
+---
+
+## Ara sınav modu
+
+Bu modda harita kullanılmaz. Robot koridorda lidar ile engellerden kaçar, kavşakta renkli tabelayı kamerayla okur,
+doğru koridora döner ve kapıda durur. Yerdeki alçak çantaya çarparsa bumper devreye girer, robot geri çekilip
+etrafından dolaşır.
+
+> **Not:** Simülasyonda yazı okuma (OCR) yerine renk kodu kullanılır.
+> **Mavi tabela A kapıları**, **sarı tabela B kapıları** demektir.
+
+```bash
+ros2 launch airport_guide_behavior baslat.launch.py hedef:=A   # mavi tabela, A kapısı
+ros2 launch airport_guide_behavior baslat.launch.py hedef:=B   # sarı tabela, B kapısı
+```
+
+| Argüman | Varsayılan | Açıklama |
+|---|---|---|
+| `hedef` | `A` | Gidilecek kapı: `A` ya da `B` |
+| `gecikme` | `8.0` | Robotun kaç saniye sonra yola çıkacağı (yavaş bilgisayarda artırın) |
+
+<p align="center"><img src="docs/images/harita.png" alt="Ara sınav dünyası ve örnek rotalar" width="480"></p>
+
+<details>
+<summary><b>Düğümler ve tabela tespiti</b></summary>
+
+<br>
 
 ![Düğümler ve topic akışı](docs/images/mimari.png)
 
-- **`algilama_node`** (kamera + bumper): Kamera görüntüsünü HSV renk uzayına çevirir, hedef renge ait pikselleri
-  maskeler ve en büyük lekeyi bulur. Lekenin görüntü merkezine göre yatay sapmasını (`hata`, −1…+1) ve görüntüde
-  kapladığı alanı (`alan`, 0…1) `/tabela/info` olarak yayınlar. Bumper mesajlarını RViz için bir markere çevirir.
-- **`guide_node`** (LiDAR + karar): LiDAR, odometri, bumper ve tabela bilgisini birleştirip bir durum makinesiyle
+- **`algilama_node`** (kamera + bumper): Görüntüyü HSV renk uzayına çevirir, hedef renkteki en büyük lekeyi bulur.
+  Lekenin yatay sapmasını ve kapladığı alanı `/tabela/info` olarak yayınlar. Bumper temasını RViz için işaretler.
+- **`guide_node`** (lidar + karar): Lidar, odometri, bumper ve tabela bilgisini bir durum makinesinde birleştirip
   `/cmd_vel` üretir.
 
 | Renk | HSV alt sınır | HSV üst sınır |
@@ -203,77 +343,104 @@ ros2 run rqt_image_view rqt_image_view /tabela/debug
 | Mavi (A) | (105, 120, 60) | (135, 255, 255) |
 | Sarı (B) | (22, 120, 60) | (38, 255, 255) |
 
-### Durum makinesi
+Tabela tespitini canlı izlemek için:
+
+```bash
+ros2 run rqt_image_view rqt_image_view /tabela/debug
+```
+
+</details>
+
+<details>
+<summary><b>Durum makinesi</b></summary>
+
+<br>
 
 ![Durum makinesi](docs/images/durum.png)
 
-1. **KORIDOR_TAKIP:** Engellerden kaçarak koridor boyunca ilerler, koridorun ortasında kalmaya çalışır.
-2. **KAVSAK:** Sol ve sağ duvar mesafelerinin toplamı 4 m'yi aşınca kavşağa girilmiştir. Kamera hedef tabelayı
-   görüntünün solunda görüyorsa sola, sağında görüyorsa sağa dönülecektir. Karşı duvara 1.4 m kalana kadar düz gider.
-3. **DONUS:** Odometriden okunan yönelimle tam 90° döner.
-4. **KAPIYA_YONEL:** Kapı panelini görüntünün ortasında tutarak ilerler, yoldaki engelleri yine LiDAR ile dolaşır.
-5. **VARDI:** Panel görüntünün %40'ından fazlasını kaplıyor ve önde 0.8 m'den az mesafe varsa durur.
-6. **GERI_CEKIL:** Bumper herhangi bir durumda tetiklenirse: ~20 cm geri, ~60° dönüş, ~60 cm ileri, sonra
-   kaldığı durumdan devam.
+1. **KORIDOR_TAKIP:** Koridorun ortasında kalmaya çalışarak ilerler, engellerden kaçar.
+2. **KAVSAK:** Sol ve sağ mesafelerin toplamı 4 m'yi aşınca kavşağa girilmiştir. Hedef tabela görüntünün hangi
+   tarafındaysa o yöne dönülür. Robot karşı duvara 1.4 m kalana kadar düz gider.
+3. **DONUS:** Odometriye bakarak 90° döner.
+4. **KAPIYA_YONEL:** Kapı panelini görüntünün ortasında tutarak ilerler.
+5. **VARDI:** Panel görüntünün %40'ından fazlasını kaplar ve önde 0.8 m'den az mesafe kalırsa durur.
+6. **GERI_CEKIL:** Bumper tetiklenirse yaklaşık 20 cm geri gider, 60° döner, 60 cm ilerler ve kaldığı durumdan
+   devam eder.
 
-### Engelden kaçma: boşluk seçme
+</details>
+
+<details>
+<summary><b>Engelden kaçma: boşluk seçme</b></summary>
+
+<br>
 
 ![Boşluk seçme](docs/images/kacinma.png)
 
-Robot −75° ile +75° arasında 5° aralıklarla aday yönler dener. Her aday için, **robot genişliğinde bir şerit**
-boyunca LiDAR noktalarına bakarak "bu yönde ne kadar boş yol var?" sorusunu hesaplar. En az 1.5 m boş olan
-adaylar arasından gitmek istediği yöne (koridor ekseni ya da tabela) en yakın olanı seçer. Duvara ya da kapıya
-yaklaşırken bu 1.5 m eşiği kendiliğinden küçülür. Seçilen yönde 1.2 m'den az boş yol varsa yavaşlar, hiçbir yönde
-0.5 m boş yol kalmadıysa yerinde döner.
+Robot −75° ile +75° arasında 5° aralıklarla aday yönler dener. Her yönde, robot genişliğindeki bir şeritte ne kadar
+boş yol olduğunu hesaplar. En az 1.5 m boş olan adaylardan gitmek istediği yöne en yakın olanı seçer. Seçilen yönde
+1.2 m'den az boş yol varsa yavaşlar. Hiçbir yönde 0.5 m boş yol yoksa yerinde döner.
+
+</details>
+
+<details>
+<summary><b><code>guide_node</code> parametreleri</b></summary>
+
+<br>
+
+Parametreler robot çalışırken değiştirilebilir. Örnek: `ros2 param set /guide_node hiz 0.30`
+
+| Parametre | Varsayılan | Açıklama |
+|---|---|---|
+| `hedef` | `A` | Hedef kapı |
+| `hiz` | 0.27 m/s | Normal ileri hız |
+| `yavas_hiz` | 0.15 m/s | Engel yakınındaki hız |
+| `donus_hizi` | 0.6 rad/s | Yerinde dönüş hızı |
+| `yari_genislik` | 0.36 m | Boşluk aranan şeridin yarı genişliği |
+| `bosluk_hedef` | 1.5 m | Seçilen yönde istenen boş yol |
+| `engel_esik` | 0.5 m | Hiçbir yönde bu kadar boş yol yoksa yerinde dön |
+| `yavas_esik` | 1.2 m | Bundan az boş yol varsa yavaşla |
+| `kavsak_genislik` | 4.0 m | Sol + sağ mesafe bunu aşınca kavşak |
+| `kavsak_on_esik` | 1.4 m | Dönmeden önce karşı duvara kalan mesafe |
+| `varis_esik` | 0.8 m | Varış için öndeki en fazla mesafe |
+| `varis_alan` | 0.4 | Varış için panelin görüntüde kapladığı en az oran |
+| `yaklasma_alan` | 0.15 | Panel bu orandan büyükse doğrudan panele yönel |
+| `min_kol_mesafe` | 3.0 m | Kavşaktan bu kadar uzaklaşmadan varış sayılmaz |
+| `k_merkez` | 0.15 | Koridor ortalama kazancı |
+| `k_don` | 1.2 | Yön düzeltme kazancı |
+| `kamera_yari_fov` | 0.698 rad | Kameranın yatay görüş açısının yarısı |
+
+</details>
 
 ---
 
 ## Topic'ler
 
-| Topic | Mesaj tipi | Yayınlayan → Dinleyen |
+| Topic | Mesaj tipi | Görevi |
 |---|---|---|
-| `/scan` | `sensor_msgs/msg/LaserScan` | Gazebo LiDAR → `guide_node`, RViz |
-| `/camera/image_raw` | `sensor_msgs/msg/Image` | Gazebo kamera → `algilama_node`, RViz |
-| `/bumper` | `ros_gz_interfaces/msg/Contacts` | Gazebo temas sensörü → `guide_node`, `algilama_node` |
-| `/tabela/info` | `geometry_msgs/msg/Point` (x = hata, y = alan, z = görünüyor mu) | `algilama_node` → `guide_node` |
-| `/tabela/debug` | `sensor_msgs/msg/Image` | `algilama_node` → RViz / rqt_image_view |
-| `/bumper/marker` | `visualization_msgs/msg/Marker` | `algilama_node` → RViz |
-| `/cmd_vel` | `geometry_msgs/msg/Twist` | `guide_node` → Gazebo DiffDrive |
-| `/odom` | `nav_msgs/msg/Odometry` | Gazebo DiffDrive → `guide_node` |
-| `/joint_states` | `sensor_msgs/msg/JointState` | Gazebo → `robot_state_publisher` (tekerler + valiz eklemleri) |
-| `/tf`, `/clock` | | Gazebo → ROS 2 |
+| **Her iki modda** | | |
+| `/scan` | `sensor_msgs/LaserScan` | Lidar verisi |
+| `/odom` | `nav_msgs/Odometry` | Tekerlek odometrisi |
+| `/cmd_vel` | `geometry_msgs/Twist` | Robota giden hız komutu |
+| `/camera/image_raw` | `sensor_msgs/Image` | Kamera görüntüsü |
+| `/bumper` | `ros_gz_interfaces/Contacts` | Ön tampon teması |
+| `/joint_states` | `sensor_msgs/JointState` | Teker ve valiz eklemleri |
+| `/tf`, `/tf_static` | `tf2_msgs/TFMessage` | Koordinat dönüşümleri |
+| `/clock` | `rosgraph_msgs/Clock` | Simülasyon zamanı |
+| **Final** | | |
+| `/map` | `nav_msgs/OccupancyGrid` | Harita |
+| `/initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | Elle verilen başlangıç konumu |
+| `/amcl_pose` | `geometry_msgs/PoseWithCovarianceStamped` | AMCL'in konum tahmini |
+| `/particle_cloud` | `nav2_msgs/ParticleCloud` | AMCL parçacıkları |
+| `/goal_pose` | `geometry_msgs/PoseStamped` | Hedef |
+| `/plan` | `nav_msgs/Path` | Global plan |
+| `/controller_server/optimal_path` | `nav_msgs/Path` | Local plan |
+| `/global_costmap/costmap`, `/local_costmap/costmap` | `nav_msgs/OccupancyGrid` | Maliyet haritaları |
+| **Ara sınav** | | |
+| `/tabela/info` | `geometry_msgs/Point` | Tabela: x = yatay sapma, y = alan, z = görünüyor mu |
+| `/tabela/debug` | `sensor_msgs/Image` | İşaretlenmiş kamera görüntüsü |
+| `/bumper/marker` | `visualization_msgs/Marker` | RViz'deki temas işareti |
 
-Köprü ayarları: `airport_guide_gazebo/config/bridge.yaml`.
-
----
-
-## Parametreler
-
-`guide_node` parametreleri çalışırken değiştirilebilir, örneğin:
-
-```bash
-ros2 param set /guide_node hiz 0.30
-```
-
-| Parametre | Varsayılan | Açıklama |
-|---|---|---|
-| `hedef` | `A` | Hedef kapı (launch argümanından gelir) |
-| `hiz` | 0.35 m/s | Normal ileri hız |
-| `yavas_hiz` | 0.15 m/s | Engel yakınındaki hız |
-| `donus_hizi` | 0.6 rad/s | Yerinde dönüş hızı |
-| `yari_genislik` | 0.32 m | Boşluk aranan şeridin yarı genişliği (robot + pay) |
-| `bosluk_hedef` | 1.5 m | Seçilen yönde istenen boş yol |
-| `engel_esik` | 0.5 m | Hiçbir yönde bu kadar boş yol yoksa yerinde dön |
-| `yavas_esik` | 1.2 m | Seçilen yönde bundan az boş yol varsa yavaşla |
-| `kavsak_genislik` | 4.0 m | Sol + sağ mesafe bunu aşınca kavşak |
-| `kavsak_on_esik` | 1.4 m | Kavşakta dönmeden önce karşı duvara kalan mesafe |
-| `varis_esik` | 0.8 m | Varış için öndeki en fazla mesafe |
-| `varis_alan` | 0.4 | Varış için panelin görüntüde kapladığı en az oran |
-| `yaklasma_alan` | 0.15 | Panel bu orandan büyükse doğrudan panele yönel |
-| `min_kol_mesafe` | 3.0 m | Kavşaktan en az bu kadar uzaklaşmadan varış sayılmaz |
-| `k_merkez` | 0.15 | Koridor ortalama kazancı |
-| `k_don` | 1.2 | Yön düzeltme kazancı |
-| `kamera_yari_fov` | 0.698 rad | Kameranın yatay görüş açısının yarısı |
+Gazebo ile ROS 2 arasındaki köprü ayarları `airport_guide_gazebo/config/bridge.yaml` dosyasında.
 
 ---
 
@@ -281,60 +448,85 @@ ros2 param set /guide_node hiz 0.30
 
 ```text
 airport-guide-robot/
-├── airport_guide_description/        # Robot modeli (ament_cmake)
+├── airport_guide_navigation/         # FİNAL: haritalama, lokalizasyon, navigasyon
+│   ├── launch/
+│   │   ├── mapping.launch.py         # Gazebo + slam_toolbox + RViz
+│   │   └── navigation.launch.py      # Gazebo + AMCL + Nav2 + RViz
+│   ├── config/
+│   │   ├── slam_toolbox.yaml
+│   │   ├── amcl.yaml
+│   │   └── nav2_params.yaml
+│   ├── maps/                         # terminal_map.pgm, terminal_map.yaml
+│   └── rviz/                         # mapping.rviz, navigation.rviz
+├── airport_guide_description/        # Robot modeli
 │   └── urdf/
 │       ├── airport_guide.urdf.xacro  # gövde, tekerler, direk, ekran, DiffDrive
-│       ├── bagaj.xacro               # kafesli raf + sürtünmesiz valiz
-│       └── sensors/
-│           ├── lidar.xacro
-│           ├── camera.xacro
-│           └── bumper.xacro
-├── airport_guide_gazebo/             # Dünya ve simülasyon (ament_cmake)
-│   ├── worlds/terminal.sdf
+│       ├── bagaj.xacro               # kafesli raf ve valiz
+│       └── sensors/                  # lidar, kamera, bumper
+├── airport_guide_gazebo/             # Simülasyon
+│   ├── worlds/
+│   │   ├── terminal.sdf              # ara sınav dünyası
+│   │   └── terminal_final.sdf        # final dünyası
 │   ├── launch/sim.launch.py
 │   ├── config/bridge.yaml
 │   └── rviz/airport_guide.rviz
-├── airport_guide_behavior/           # Davranış düğümleri (ament_python)
+├── airport_guide_behavior/           # ARA SINAV: davranış düğümleri
 │   ├── airport_guide_behavior/
 │   │   ├── algilama_node.py
 │   │   └── guide_node.py
 │   └── launch/
-│       ├── baslat.launch.py          # TEK KOMUT: simülasyon + davranış
-│       └── rehber.launch.py          # sadece davranış düğümleri
-├── docs/images/                      # README görselleri
-└── README.md
+│       ├── baslat.launch.py          # simülasyon + davranış
+│       └── rehber.launch.py          # sadece davranış
+└── docs/
+    ├── images/                       # ara sınav görselleri
+    └── final/                        # final test görselleri, sistem diyagramı, TF ağacı
 ```
 
 ---
 
 ## Sorun giderme
 
-| Belirti | Sebep / çözüm |
+**Final (haritalama ve navigasyon)**
+
+| Belirti | Sebep ve çözüm |
 |---|---|
-| `/scan does not appear to be published` | `bridge.yaml`'da anahtar adı yanlış. Her blokta `gz_topic_name` olmalı (`topic_name` değil). `gz topic -l` ile Gazebo tarafındaki adı kontrol edin. |
-| RViz: `Frame [odom] does not exist` | `/tf` ve `/odom` köprülenmiyor ya da Gazebo duraklatılmış. Simülasyonun oynatıldığından ve `bridge.yaml`'ın güncel olduğundan emin olun. |
-| `AttributeError: 'RcutilsLogger' object has no attribute 'warn'` | ROS 2 Lyrical'da `warn` yok. Kodda `get_logger().warning(...)` kullanılmalı. |
-| `/tabela/debug` görüntüsü donuk, robot kavşakta bekliyor | `algilama_node` çökmüş olabilir. İlk terminaldeki hata mesajına bakın (genelde yukarıdaki `warn` hatası). |
-| Robot hiç hareket etmiyor | Gazebo'da simülasyon duraklatılmış olabilir (sol alttaki ▶). `ros2 topic echo /cmd_vel` ile komut gelip gelmediğine bakın. |
-| Yeni terminalde `Package not found` | `source ~/airport_ws/install/setup.bash` yapılmamış. |
-| `.bashrc` açılışta "No such file" hatası veriyor | `.bashrc`'de var olmayan bir çalışma alanı source ediliyor. O satırı `~/airport_ws/install/setup.bash` ile değiştirin. |
-| Valiz sürekli titriyor / sallanıyor | `bagaj.xacro`'daki eklemlerde `damping` değerini 0.0'dan 0.2'ye çıkarın. |
+| Plan çiziliyor ama robot hareket etmiyor | `ros2 topic info /cmd_vel` çıktısında tip `Twist` olmalı. `TwistStamped` görünüyorsa `enable_stamped_cmd_vel: false` ayarını kontrol edin. |
+| Yeni engel costmap'te görünmüyor | `max_obstacle_height` tanımlı olmalı. Engelin de lidar düzleminden (22.5 cm) yüksek olması gerekir. |
+| Lidar noktaları duvarlarla örtüşmüyor | Robot haritada yanlış yerde. **2D Pose Estimate** ile doğru konumu verin ya da global kurtarma komutunu kullanın. |
+| RViz'de costmap görünmüyor | Üstteki **Map** katmanı kapatıyor olabilir, işaretini kaldırın. |
+| Nav2 düğümleri birbirini bulamıyor (yurt veya okul ağı) | `export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` satırını `~/.bashrc` dosyasına ekleyin. |
 
----
+**Genel ve ara sınav modu**
 
-## Ekip ve katkılar
-
-| Öğrenci | Sensör sorumluluğu | Diğer işler |
-|---|---|---|
-| A: Melih Can İçöz | **LiDAR**: entegrasyon, `/scan`, RViz LaserScan | Proje iskeleti, robot modeli (Xacro + DiffDrive), `guide_node`, `rehber.launch.py` |
-| B: Mehmet Bal | **Kamera**: entegrasyon, tabela tespiti, `/tabela/debug` | Terminal dünyası, `sim.launch.py`, köprü ayarları, RViz, `algilama_node`, README |
-| Ortak | **Bumper**: B entegrasyon + RViz marker, A davranış tepkisi (geri çekilme) | Bagaj modülü (kafesli raf + kayan valiz) |
-
-Her öğrencinin katkısı commit geçmişinde görülebilir.
+| Belirti | Sebep ve çözüm |
+|---|---|
+| `Package not found` | O terminalde `source ~/airport_ws/install/setup.bash` çalıştırılmamış. |
+| `/scan does not appear to be published` | `bridge.yaml` içindeki her blokta `gz_topic_name` olmalı. Gazebo tarafındaki adı `gz topic -l` ile kontrol edin. |
+| `Frame [odom] does not exist` | Gazebo duraklatılmış ya da `/tf` köprülenmiyor. |
+| Robot hiç hareket etmiyor | Gazebo'da simülasyonun oynatıldığından emin olun (sol alttaki ▶). |
+| Robot kavşakta bekliyor, `/tabela/debug` donuk | `algilama_node` çökmüş olabilir, terminaldeki hata mesajına bakın. |
+| Valiz sürekli titriyor | `bagaj.xacro` içindeki eklemlerin `damping` değerini 0.2 yapın. |
 
 ---
 
 ## Bilinen sınırlamalar
 
-- Tabela okuma gerçek OCR değil, renk tespitidir. Benzer renkte başka bir nesne tabela sanılabilir.
-- Harita kullanılmaz (SLAM/Nav2 yok). Robot yalnızca bu T şeklindeki terminal düzenine göre ayarlanmıştır.
+- **Alçak engeller:** Lidar yerden 22.5 cm yüksekte tarar. Daha alçak nesneleri Nav2 göremez. Bumper şu an yalnızca
+  ara sınav modunda kullanılıyor.
+- **Büyük konum hatası:** AMCL çok yanlış bir başlangıç konumundan kendi başına toparlanamıyor, global kurtarma
+  gerekiyor.
+- **Tabela okuma:** Gerçek OCR değil, renk tespiti yapılır. Benzer renkteki bir nesne tabela sanılabilir.
+- **Ayrı modlar:** Tabela okuma ile Nav2 henüz birlikte çalışmıyor. Nav2 modunda hedefi kullanıcı verir.
+
+---
+
+## Ekip ve katkılar
+
+| | Melih Can İçöz | Mehmet Bal |
+|---|---|---|
+| **Final** | **Navigasyon:** Nav2 planlayıcı ve kontrolcü, costmap'ler, kurtarma davranışları, hedef ve yeni engel testleri | **Haritalama ve lokalizasyon:** final dünyası, `slam_toolbox`, kayıtlı harita, AMCL, yanlış konum deneyleri |
+| **Ara sınav, sensör** | **Lidar** entegrasyonu ve RViz görünümü | **Kamera** entegrasyonu ve tabela tespiti |
+| **Ara sınav, diğer** | Proje iskeleti, robot modeli, `guide_node`, launch dosyaları | Terminal dünyası, `sim.launch.py`, köprü ayarları, `algilama_node` |
+| **Ortak** | Bumper'a verilen tepki, bagaj modülü | Bumper entegrasyonu ve RViz işareti, bagaj modülü |
+
+Her öğrencinin katkısı commit geçmişinde görülebilir.
