@@ -23,6 +23,10 @@ schematypens="http://www.w3.org/2001/XMLSchema"?>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>key_teleop</exec_depend>
   <exec_depend>nav2_planner</exec_depend>
+  <exec_depend>nav2_controller</exec_depend>
+  <exec_depend>nav2_mppi_controller</exec_depend>
+  <exec_depend>nav2_behaviors</exec_depend>
+  <exec_depend>nav2_bt_navigator</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

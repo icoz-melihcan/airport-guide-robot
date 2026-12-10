@@ -73,13 +73,29 @@ def generate_launch_description():
         package='nav2_planner', executable='planner_server', name='planner_server',
         parameters=[nav2_params, {'use_sim_time': use_sim_time}],
         output='screen')
+    
+    controller = Node(
+        package='nav2_controller', executable='controller_server', name='controller_server',
+        parameters=[nav2_params, {'use_sim_time': use_sim_time}],
+        output='screen')
+
+    behavior = Node(
+        package='nav2_behaviors', executable='behavior_server', name='behavior_server',
+        parameters=[nav2_params, {'use_sim_time': use_sim_time}],
+        output='screen')
+
+    bt_navigator = Node(
+        package='nav2_bt_navigator', executable='bt_navigator', name='bt_navigator',
+        parameters=[nav2_params, {'use_sim_time': use_sim_time}],
+        output='screen')
 
     lifecycle_navigasyon = Node(
         package='nav2_lifecycle_manager', executable='lifecycle_manager',
         name='lifecycle_manager_navigation',
         parameters=[{'use_sim_time': use_sim_time,
                      'autostart': True,
-                     'node_names': ['planner_server']}],
+                     'node_names': ['planner_server', 'controller_server',
+                                    'behavior_server', 'bt_navigator']}],
         output='screen')
 
     # 3) RViz: harita, parcacik bulutu, AMCL pozu, lidar
@@ -90,4 +106,5 @@ def generate_launch_description():
         output='screen')
 
     return LaunchDescription(argumanlar + [sim, map_server, amcl, lifecycle_lokalizasyon,
-                                           planner, lifecycle_navigasyon, rviz])
+                                           planner, controller, behavior, bt_navigator,
+                                           lifecycle_navigasyon, rviz])
