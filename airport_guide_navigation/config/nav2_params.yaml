@@ -1,55 +1,59 @@
-planner_server:
+planner_server: #Haritaya bakıp hedefe kadar olan yolu buluyor. Robotu sürmez sadece yol çizer.
   ros__parameters:
     planner_plugins: ["GridBased"]
     GridBased:
-      plugin: "nav2_navfn_planner::NavfnPlanner"
-      tolerance: 0.5
-      allow_unknown: false
+      plugin: "nav2_navfn_planner::NavfnPlanner"  #Yolu bulan algoritma varsayılan Dijkstra, en düşük maliyetli.
+      tolerance: 0.5  #Hedefe tam yol yoksa 0.5 m yakınına  yol çizer !!!!
+      allow_unknown: false   #?? Yol haritada bilinmeyen alanlardan geçmesni engelledik.
 
-global_costmap:
+
+#Bütün haritanın maliyeti. Planner yolu buna bakarak çizer.
+#3 katmanı var: static layer(kayıtlı harita),obstacle layer(lidarin gördüğü engeller),
+#inflation layer(engellerin çevresindeki güvenlik payı)
+global_costmap: 
   global_costmap:
     ros__parameters:
       global_frame: map
       robot_base_frame: base_link
       update_frequency: 1.0
       publish_frequency: 1.0
-      resolution: 0.05
-      footprint: "[[0.29, 0.27], [0.29, -0.27], [-0.25, -0.27], [-0.25, 0.27]]"
+      resolution: 0.05 
+      footprint: "[[0.29, 0.27], [0.29, -0.27], [-0.25, -0.27], [-0.25, 0.27]]" #?? Hazırı daire sayıyordu.robot_radius: 0.22 
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: true
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
-        observation_sources: scan
+        observation_sources: scan #	Engel bilgisi lidardan gelir. bundan dolayı scan
         scan:
-          topic: /scan
+          topic: /scan  
           data_type: "LaserScan"
           max_obstacle_height: 2.0
           marking: true
           clearing: true
-          obstacle_max_range: 4.0
-          raytrace_max_range: 5.0
+          obstacle_max_range: 4.0   #?? 2.5--> 4.0 
+          raytrace_max_range: 5.0   #?? 3.0--> 5.0  kalkan engeli daha uzaktan siliyor.
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         inflation_radius: 0.70
         cost_scaling_factor: 3.0
 
 
-local_costmap:
+local_costmap: #Robotun yakın çevresi.
   local_costmap:
     ros__parameters:
-      global_frame: odom
+      global_frame: odom    #Odometri akıcıdır. map ise AMCL düzeltince aniden kayabilir.
       robot_base_frame: base_link
-      update_frequency: 5.0
+      update_frequency: 5.0 #yeni engeli çabuk görsün diye snyede 5 kez.
       publish_frequency: 2.0
       rolling_window: true
-      width: 4
-      height: 4
+      width: 4  #?? 	Her yönde 1.5 m yerine 2 m görür
+      height: 4 #??
       resolution: 0.05
-      footprint: "[[0.29, 0.27], [0.29, -0.27], [-0.25, -0.27], [-0.25, 0.27]]"
+      footprint: "[[0.29, 0.27], [0.29, -0.27], [-0.25, -0.27], [-0.25, 0.27]]"  #?? Varsayılanı daireydi. kareye çevirdik
       plugins: ["obstacle_layer", "inflation_layer"]
-      obstacle_layer:
+      obstacle_layer: #?? voxel_layer 3B Lidar için.
         plugin: "nav2_costmap_2d::ObstacleLayer"
         observation_sources: scan
         scan:
@@ -65,24 +69,26 @@ local_costmap:
         inflation_radius: 0.70
         cost_scaling_factor: 3.0
 
-controller_server:
+
+controller_server:  #Robotu sürer. Yeşil yolu izler. Saniyede 20 kez cmd vel üretir.
+                    #MPPI birçok yörünge dener, puanlar, iyilerine göre hız seçer (beyaz çizgi).
   ros__parameters:
-    enable_stamped_cmd_vel: false
+    enable_stamped_cmd_vel: false # nav2 de normalde TwistStamped(zaman bigli hız) biz twist yaptık burada.
     controller_frequency: 20.0
     progress_checker_plugins: ["progress_checker"]
     goal_checker_plugins: ["general_goal_checker"]
     path_handler_plugins: ["PathHandler"]
     controller_plugins: ["FollowPath"]
-    progress_checker:
+    progress_checker: #takıldı mı?
       plugin: "nav2_controller::SimpleProgressChecker"
       required_movement_radius: 0.5
       movement_time_allowance: 10.0
-    general_goal_checker:
+    general_goal_checker:   # vardı mı?
       plugin: "nav2_controller::SimpleGoalChecker"
-      xy_goal_tolerance: 0.25
+      xy_goal_tolerance: 0.25 #Hedefe 25 cm kalınca vardı sayılır.
       yaw_goal_tolerance: 0.25
     PathHandler:
-      plugin: "nav2_controller::FeasiblePathHandler"
+      plugin: "nav2_controller::FeasiblePathHandler"    #Global yolun robota yakın kısmını alıp MPPI'a verir.
     FollowPath:
       plugin: "nav2_mppi_controller::MPPIController"
       motion_model: "diff_drive"
@@ -90,22 +96,22 @@ controller_server:
         plugin: "mppi::DiffDriveMotionModel"
       time_steps: 56
       model_dt: 0.05
-      batch_size: 1000
-      vx_max: 0.4
-      vx_min: -0.15
-      wz_max: 1.0
-      ax_max: 1.0
-      ax_min: -1.0
-      az_max: 2.0
-      visualize: true
+      batch_size: 1000       
+      vx_max: 0.4     #?? ileri hız
+      vx_min: -0.15   #?? - geri 
+      wz_max: 1.0     #?? kendi etrafında dönmesi 
+      ax_max: 1.0     #?? ivme
+      ax_min: -1.0    #?? 
+      az_max: 2.0     #?? dönüş ivmesi
+      visualize: true #Beyaz local plan çizgisi bununla yayınlanır
       critics: ["ConstraintCritic", "CostCritic", "GoalCritic", "GoalAngleCritic",
                 "PathAlignCritic", "PathFollowCritic", "PathAngleCritic", "PreferForwardCritic"]
       CostCritic:
-        consider_footprint: true
+        consider_footprint: true    #?? Çarpmayı gerçek şekilde göre kontrol etsin diye.
 
-behavior_server:
+behavior_server:  # Takılınca kurtarır.
   ros__parameters:
-    enable_stamped_cmd_vel: false
+    enable_stamped_cmd_vel: false   
     local_costmap_topic: local_costmap/costmap_raw
     global_costmap_topic: global_costmap/costmap_raw
     local_footprint_topic: local_costmap/published_footprint
@@ -122,11 +128,11 @@ behavior_server:
     robot_base_frame: base_link
     max_rotational_vel: 1.0
 
-bt_navigator:
+bt_navigator:   #Herşeyi yöntetir.Hedefi alır, planner'dan yol ister, controller'a izletir, takılınca behavior'ı çağırır.
   ros__parameters:
     global_frame: map
     robot_base_frame: base_link
-    odom_topic: /odom
+    odom_topic: /odom     # robot hızını buradan okuyor.
     navigators: ["navigate_to_pose"]
     navigate_to_pose:
       plugin: "nav2_bt_navigator::NavigateToPoseNavigator"
